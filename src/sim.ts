@@ -32,6 +32,8 @@ export interface Clock {
   phase: number;
   energy: number;
   running: boolean;
+  /** Seconds left of a restart's grace reserve; it drains at the normal rate even under the governor. */
+  grace: number;
   /** Layout position, 0..1 of the tower's width and height. */
   x: number;
   y: number;
@@ -91,6 +93,7 @@ export function createSim(seed: number): Sim {
     phase: rng.next(),
     energy: rng.range(0.7, 0.95),
     running: true,
+    grace: 0,
     x, y,
   }));
   const sim: Sim = {
@@ -125,10 +128,12 @@ export function press(sim: Sim): SimEvent[] {
       c.running = true;
       c.phase = 0;
       c.energy = GRACE * DRAIN;
+      c.grace = GRACE;
       restarted.push(i);
     } else if (travellingRight(c)) {
       c.phase = wrap(c.phase + PULSE_KICK);
       c.energy = Math.min(1, c.energy + PULSE_ENERGY);
+      c.grace = 0;
       caught.push(i);
     }
   });
@@ -165,9 +170,10 @@ export function step(sim: Sim, dt: number, events: SimEvent[]) {
   const rate = sim.governor ? GOVERNOR_RATE : 1;
   const drain = DRAIN * (sim.governor ? GOVERNOR_DRAIN : 1) * dt;
   sim.clocks.forEach((c, i) => {
-    if (!c.running) return;
+    if (!c.running || sim.over) return;
     c.phase = wrap(c.phase + c.freq * rate * dt);
-    c.energy = Math.max(0, c.energy - drain);
+    c.energy = Math.max(0, c.energy - (c.grace > 0 ? DRAIN * dt : drain));
+    c.grace = Math.max(0, c.grace - dt);
     if (c.energy === 0) {
       c.running = false;
       events.push({ type: 'stop', clock: i });

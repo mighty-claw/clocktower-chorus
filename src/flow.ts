@@ -7,19 +7,22 @@ export const OVER_LOCK = 1.2;
 export class Credits {
   private held = false;
   balance: number;
-  constructor(readonly enabled: boolean, saved = 0) { this.balance = Number.isSafeInteger(saved) && saved > 0 ? saved : 0; }
+  constructor(readonly enabled: boolean, saved = 0, private onChange: (balance: number) => void = () => {}) {
+    this.balance = Number.isSafeInteger(saved) && saved > 0 ? saved : 0;
+  }
   down(repeat = false) {
     if (repeat || this.held) return false;
     this.held = true;
     if (!this.enabled) return false;
     this.balance++;
+    this.onChange(this.balance);
     return true;
   }
   up() { this.held = false; }
   get canStart() { return !this.enabled || this.balance > 0; }
   spend() {
     if (!this.canStart) return false;
-    if (this.enabled) this.balance--;
+    if (this.enabled) { this.balance--; this.onChange(this.balance); }
     return true;
   }
 }

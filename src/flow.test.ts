@@ -55,6 +55,29 @@ describe('Flow', () => {
     expect(flow.phase).toBe('clear');
   });
 
+  it('a button held from the result screen into a new shift does not pulse until pressed again', () => {
+    const flow = new Flow(2);
+    flow.down(); flow.up();
+    for (let t = 0; t < SHIFT_SECONDS + 1 && flow.phase === 'play'; t += 0.05) flow.tick(0.05);
+    tick(flow, OVER_LOCK + 0.1);
+    flow.down();
+    expect(flow.phase).toBe('play');
+    tick(flow, 1);
+    expect(flow.sim.pulses).toBe(0);
+    expect(flow.sim.governor).toBe(false);
+    flow.up();
+    expect(flow.down().filter(e => e.type === 'pulse')).toHaveLength(1);
+  });
+
+  it('spending a credit reports the new balance so it can be saved', () => {
+    const saved: number[] = [];
+    const credits = new Credits(true, 1, b => saved.push(b));
+    expect(credits.spend()).toBe(true);
+    expect(saved).toEqual([0]);
+    credits.down();
+    expect(saved).toEqual([0, 1]);
+  });
+
   it('credit mode needs a credit per start; C taps add credits', () => {
     const credits = new Credits(true);
     const flow = new Flow(4, credits);

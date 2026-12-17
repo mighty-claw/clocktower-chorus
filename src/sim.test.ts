@@ -89,8 +89,9 @@ describe('pendulums and the mainspring pulse', () => {
 
   it('a short tap never engages the governor; holding past the delay slows every pendulum and drains faster', () => {
     const tap = calm(createSim(4));
-    press(tap); run(tap, GOVERNOR_DELAY - 0.05); release(tap);
+    press(tap); run(tap, GOVERNOR_DELAY - 0.05);
     expect(tap.governor).toBe(false);
+    release(tap);
 
     const sim = calm(createSim(4));
     press(sim);
@@ -109,8 +110,9 @@ describe('pendulums and the mainspring pulse', () => {
 
   it('a pulse while braking is not repeated: holding fires exactly one pulse', () => {
     const sim = calm(createSim(4));
-    const events = [...press(sim), ...run(sim, 2)];
+    const events = [...press(sim), ...run(sim, 2), ...press(sim)];
     expect(events.filter(e => e.type === 'pulse')).toHaveLength(1);
+    expect(sim.pulses).toBe(1);
   });
 });
 
@@ -149,6 +151,18 @@ describe('stopped clocks', () => {
     run(sim, 0.2);
     expect(c.running).toBe(false);
     expect(sim.strikes).toBe(2);
+  });
+
+  it('the grace reserve lasts two seconds even if the restarting press is held as a brake', () => {
+    const sim = calm(createSim(5));
+    sim.clocks[0]!.energy = 0.01;
+    run(sim, 0.2);
+    press(sim);
+    run(sim, GRACE - 0.1);
+    expect(sim.governor).toBe(true);
+    expect(sim.clocks[0]!.running).toBe(true);
+    run(sim, 0.2);
+    expect(sim.clocks[0]!.running).toBe(false);
   });
 });
 
@@ -226,6 +240,23 @@ describe('shift outcome', () => {
     expect(sim.cleared).toBe(true);
     expect(sim.over).toBe(true);
     expect(events.some(e => e.type === 'clear')).toBe(true);
+  });
+
+  it('nothing happens after the shift ends, even when several clocks run dry together', () => {
+    const sim = calm(createSim(9));
+    sim.strikes = MAX_STRIKES - 2;
+    for (const c of sim.clocks) c.energy = 0.001;
+    const events = run(sim, 0.1);
+    expect(events.map(e => e.type)).toEqual(['stop', 'strike', 'stop', 'strike', 'over']);
+    expect(sim.strikes).toBe(MAX_STRIKES);
+  });
+
+  it('the governor does not slow the midnight hand', () => {
+    const sim = calm(createSim(9));
+    press(sim);
+    run(sim, 2);
+    expect(sim.governor).toBe(true);
+    expect(sim.time).toBeCloseTo(2, 6);
   });
 
   it('midnight arriving first ends the shift', () => {

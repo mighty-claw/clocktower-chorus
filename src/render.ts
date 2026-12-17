@@ -1,4 +1,4 @@
-import type { Flow } from './flow';
+import { OVER_LOCK, type Flow } from './flow';
 import {
   angle, GEARS_TO_WIN, inBand, linkError, live, LOCK_TIME, MAX_STRIKES, midnight, travellingRight,
   type Clock, type Link, type Sim,
@@ -70,6 +70,7 @@ export class View {
     const { ctx, canvas } = this;
     const sim = flow.sim;
     if (sim !== this.shownSim) { this.shownSim = sim; this.popups = []; this.flashes = []; }
+    this.flashes = this.flashes.filter(f => now - f.at < 0.35);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#07061a';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -81,8 +82,10 @@ export class View {
     if (flow.phase === 'title') {
       this.title(flow, now);
     } else {
-      for (const l of sim.links) this.link(sim, l, now);
+      for (const l of sim.links) this.linkLine(sim, l, now);
       sim.clocks.forEach((c, i) => this.clock(c, i, now));
+      // Badges, gauges and gear tallies sit above the pendulums so a swing never hides them.
+      for (const l of sim.links) this.linkReadout(sim, l, now);
       if (sim.governor) {
         ctx.fillStyle = 'rgba(70, 120, 255, 0.12)';
         ctx.fillRect(0, 0, WORLD_W, WORLD_H);
@@ -131,7 +134,7 @@ export class View {
     for (let y = top + 40; y < WORLD_H; y += 56) { ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke(); }
   }
 
-  private link(sim: Sim, l: Link, now: number) {
+  private linkLine(sim: Sim, l: Link, now: number) {
     const { ctx } = this;
     const a = sim.clocks[l.a]!, b = sim.clocks[l.b]!;
     const [mx, my] = this.linkMid(sim, l);
@@ -147,7 +150,13 @@ export class View {
     ctx.quadraticCurveTo(2 * mx - (a.x + b.x) / 2 * WORLD_W, 2 * my - (a.y + b.y) / 2 * WORLD_H, b.x * WORLD_W, b.y * WORLD_H);
     ctx.stroke();
     ctx.restore();
+  }
 
+  private linkReadout(sim: Sim, l: Link, now: number) {
+    const { ctx } = this;
+    const [mx, my] = this.linkMid(sim, l);
+    const color = l.kind === 'together' ? TOGETHER : OPPOSITE;
+    const on = live(sim, l), good = on && inBand(sim, l);
     // Tolerance gauge: a brass band around the centre, a needle at the live phase error.
     const gw = 150, gx = mx - gw / 2, gy = my + 42;
     ctx.fillStyle = 'rgba(10,8,24,0.85)';
@@ -226,8 +235,8 @@ export class View {
     const hand = c.phase * Math.PI * 2;
     ctx.strokeStyle = '#2a1d10'; ctx.lineWidth = 6; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.sin(hand) * 44, y - Math.cos(hand) * 44); ctx.stroke();
-    ctx.lineWidth = 8;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.sin(hand / 12) * 28, y - Math.cos(hand / 12) * 28); ctx.stroke();
+    ctx.fillStyle = '#2a1d10';
+    ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
     if (k > 0) {
       ctx.strokeStyle = flash!.restarted ? `rgba(124,240,160,${k})` : `rgba(255,233,168,${k})`;
       ctx.lineWidth = 8;
@@ -334,7 +343,7 @@ export class View {
     ctx.fillStyle = CREAM; ctx.font = font(44);
     ctx.fillText(`GEARS ${sim.gears}/${GEARS_TO_WIN}`, WORLD_W / 2, 880);
     ctx.fillText(`TIME ${sim.time.toFixed(1)}s`, WORLD_W / 2, 950);
-    if (flow.resultFor > 1.2) {
+    if (flow.resultFor > OVER_LOCK) {
       ctx.globalAlpha = 0.55 + 0.45 * Math.sin(now * 4);
       ctx.fillStyle = '#ffd47a'; ctx.font = font(48);
       ctx.fillText(flow.credits.canStart ? 'PRESS SPACE' : 'INSERT CREDIT', WORLD_W / 2, 1120);

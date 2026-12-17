@@ -6,14 +6,15 @@ import { shouldPulse } from './bot';
 
 const params = new URLSearchParams(location.search);
 const requestedSeed = Number(params.get('seed'));
-const fixedSeed = params.has('seed') && Number.isFinite(requestedSeed);
+const fixedSeed = Boolean(params.get('seed')) && Number.isFinite(requestedSeed);
 const seed = fixedSeed ? requestedSeed >>> 0 : Date.now() >>> 0;
 
 document.body.style.cssText = 'margin:0;background:#07061a;overflow:hidden;touch-action:none;user-select:none';
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
 canvas.style.display = 'block';
 
-const credits = new Credits(params.get('credits') === '1', Number(localStorage.getItem('chorus-credits')));
+const saveCredits = (balance: number) => localStorage.setItem('chorus-credits', String(balance));
+const credits = new Credits(params.get('credits') === '1', Number(localStorage.getItem('chorus-credits')), saveCredits);
 // A fixed seed replays the same tower on every restart (captures, tests); otherwise each shift is new.
 const flow = new Flow(seed, credits, !fixedSeed);
 const view = new View(canvas);
@@ -41,13 +42,22 @@ const handle = (events: SimEvent[]) => {
     else if (e.type === 'over') sound.over();
   }
 };
-const press = (repeat: boolean) => { sound.unlock(); handle(flow.down(repeat)); };
-const release = () => handle(flow.up());
+// Space and the pointer are separate holds; the button is up only when neither is held.
+const held = { key: false, pointer: false };
+const press = (source: keyof typeof held, repeat: boolean) => {
+  held[source] = true;
+  sound.unlock();
+  handle(flow.down(repeat));
+};
+const release = (source: keyof typeof held) => {
+  held[source] = false;
+  if (!held.key && !held.pointer) handle(flow.up());
+};
 
 addEventListener('keydown', e => {
-  if (e.code === 'Space') { e.preventDefault(); press(e.repeat); }
+  if (e.code === 'Space') { e.preventDefault(); press('key', e.repeat); }
   else if (e.code === 'KeyC') {
-    if (credits.down(e.repeat)) { localStorage.setItem('chorus-credits', String(credits.balance)); sound.unlock(); sound.credit(); }
+    if (credits.down(e.repeat)) { sound.unlock(); sound.credit(); }
   } else if (e.code === 'KeyM' && !e.repeat) sound.muted = !sound.muted;
   else if (e.code === 'F11') {
     e.preventDefault();
@@ -56,13 +66,13 @@ addEventListener('keydown', e => {
   }
 });
 addEventListener('keyup', e => {
-  if (e.code === 'Space') release();
+  if (e.code === 'Space') release('key');
   else if (e.code === 'KeyC') credits.up();
 });
-canvas.addEventListener('pointerdown', () => press(false));
-addEventListener('pointerup', release);
-addEventListener('pointercancel', release);
-addEventListener('blur', () => { release(); credits.up(); });
+canvas.addEventListener('pointerdown', () => press('pointer', false));
+addEventListener('pointerup', () => release('pointer'));
+addEventListener('pointercancel', () => release('pointer'));
+addEventListener('blur', () => { held.key = held.pointer = false; handle(flow.up()); credits.up(); });
 
 let last = 0;
 const frame = (ms: number) => {
