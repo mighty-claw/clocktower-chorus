@@ -1,0 +1,54 @@
+{
+  "name": "clocktower-chorus",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "electron/main.mjs",
+  "description": "One-button clockwork harmony arcade game",
+  "author": "Jamie Ly",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build && node scripts/copy-notices.mjs",
+    "test:notices": "node --test scripts/notices-check.mjs",
+    "test:privacy": "node --test scripts/privacy-check.selftest.mjs && node scripts/privacy-check.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "capture": "node scripts/capture.mjs",
+    "build:electron:web": "npm run build",
+    "electron:start": "npm run build:electron:web && electron .",
+    "electron:dev": "node scripts/electron-dev.mjs",
+    "electron:smoke": "npm run build:electron:web && node scripts/electron-smoke.mjs"
+  },
+  "devDependencies": {
+    "electron": "^44.11.6",
+    "electron-builder": "^26.18.0",
+    "playwright": "^1.65.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  },
+  "build": {
+    "afterPack": "scripts/after-pack-notices.mjs",
+    "extraResources": [
+      {
+        "from": "third-party-notices",
+        "to": "third-party-notices"
+      }
+    ],
+    "appId": "com.jamiely.clocktowerchorus",
+    "productName": "Clocktower Chorus",
+    "directories": {
+      "output": "dist_electron"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "!electron/smoke.mjs",
+      "package.json"
+    ]
+  },
+  "allowScripts": {
+    "electron@44.11.6": true
+  }
+}
