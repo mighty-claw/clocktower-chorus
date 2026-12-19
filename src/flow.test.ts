@@ -29,6 +29,23 @@ describe('Flow', () => {
     expect(flow.sim.held).toBe(false);
   });
 
+  it('opens help only during play, pauses the shift, and blocks pulses until resumed', () => {
+    const flow = new Flow(1);
+    expect(flow.toggleHelp()).toBe(false);
+    flow.down(); flow.up();
+    tick(flow, 0.5);
+    const time = flow.sim.time;
+
+    expect(flow.toggleHelp()).toBe(true);
+    tick(flow, 1);
+    expect(flow.sim.time).toBe(time);
+    flow.down(); flow.up();
+    expect(flow.sim.pulses).toBe(0);
+
+    expect(flow.toggleHelp()).toBe(false);
+    expect(flow.down().filter(e => e.type === 'pulse')).toHaveLength(1);
+  });
+
   it('game over ignores presses briefly, then a press starts a fresh shift', () => {
     const flow = new Flow(2);
     flow.down(); flow.up();

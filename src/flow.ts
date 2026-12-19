@@ -30,6 +30,7 @@ export class Credits {
 /** Title → shift → result (cleared or not) → fresh shift. No DOM; the app feeds it button edges and time. */
 export class Flow {
   phase: Phase = 'title';
+  helpOpen = false;
   sim: Sim;
   run = 0;
   /** Seconds since the result appeared. */
@@ -43,7 +44,7 @@ export class Flow {
 
   /** Button pressed; `repeat` presses (key auto-repeat) are ignored. Returns sim events it caused. */
   down(repeat = false): SimEvent[] {
-    if (repeat || this.button) return [];
+    if (repeat || this.button || this.helpOpen) return [];
     this.button = true;
     if (this.phase === 'play') return press(this.sim);
     if ((this.phase === 'over' || this.phase === 'clear') && this.resultFor < OVER_LOCK) return [];
@@ -58,11 +59,23 @@ export class Flow {
     return [];
   }
 
+  /** Toggles the in-shift help overlay. Opening it also releases a held governor brake. */
+  toggleHelp() {
+    if (this.phase !== 'play') return false;
+    this.helpOpen = !this.helpOpen;
+    if (this.helpOpen) {
+      this.button = false;
+      release(this.sim);
+    }
+    return this.helpOpen;
+  }
+
   /** A fresh shift: new tempos, full strikes, no gears, midnight hand reset. */
   start() {
     this.run++;
     this.sim = createSim(this.reseed ? (this.seed + this.run * 7919) >>> 0 : this.seed);
     this.phase = 'play';
+    this.helpOpen = false;
     this.accumulator = 0;
     this.resultFor = 0;
   }
@@ -71,12 +84,14 @@ export class Flow {
     const events: SimEvent[] = [];
     if (this.phase === 'title') return events;
     if (this.phase !== 'play') { this.resultFor += seconds; return events; }
+    if (this.helpOpen) return events;
     this.accumulator = Math.min(this.accumulator + seconds, 0.25);
     while (this.accumulator >= DT && this.phase === 'play') {
       this.accumulator -= DT;
       step(this.sim, DT, events);
       if (this.sim.over) {
         this.phase = this.sim.cleared ? 'clear' : 'over';
+        this.helpOpen = false;
         this.resultFor = 0;
       }
     }

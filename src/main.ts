@@ -11,7 +11,14 @@ const seed = fixedSeed ? requestedSeed >>> 0 : Date.now() >>> 0;
 
 document.body.style.cssText = 'margin:0;background:#07061a;overflow:hidden;touch-action:none;user-select:none';
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
+const helpButton = document.querySelector<HTMLButtonElement>('#help')!;
 canvas.style.display = 'block';
+helpButton.style.cssText = [
+  'position:fixed', 'top:max(12px,env(safe-area-inset-top))', 'right:max(12px,env(safe-area-inset-right))',
+  'width:52px', 'height:52px', 'z-index:2', 'border:3px solid #e2b45a', 'border-radius:50%',
+  'background:rgba(11,10,28,.92)', 'color:#fff3d6', 'font:900 28px system-ui,sans-serif',
+  'line-height:1', 'cursor:pointer', 'touch-action:manipulation', 'box-shadow:0 0 18px rgba(226,180,90,.35)',
+].join(';');
 
 const saveCredits = (balance: number) => localStorage.setItem('chorus-credits', String(balance));
 const credits = new Credits(params.get('credits') === '1', Number(localStorage.getItem('chorus-credits')), saveCredits);
@@ -53,10 +60,21 @@ const release = (source: keyof typeof held) => {
   held[source] = false;
   if (!held.key && !held.pointer) handle(flow.up());
 };
+const toggleHelp = () => {
+  const open = flow.toggleHelp();
+  if (open) held.key = held.pointer = false;
+  helpButton.blur();
+};
 
 addEventListener('keydown', e => {
-  if (e.code === 'Space') { e.preventDefault(); press('key', e.repeat); }
-  else if (e.code === 'KeyC') {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (flow.helpOpen) { if (!e.repeat) toggleHelp(); }
+    else press('key', e.repeat);
+  } else if ((e.code === 'KeyH' || e.code === 'Slash') && !e.repeat && flow.phase === 'play') {
+    e.preventDefault();
+    toggleHelp();
+  } else if (e.code === 'KeyC') {
     if (credits.down(e.repeat)) { sound.unlock(); sound.credit(); }
   } else if (e.code === 'KeyM' && !e.repeat) sound.muted = !sound.muted;
   else if (e.code === 'F11') {
@@ -69,7 +87,11 @@ addEventListener('keyup', e => {
   if (e.code === 'Space') release('key');
   else if (e.code === 'KeyC') credits.up();
 });
-canvas.addEventListener('pointerdown', () => press('pointer', false));
+canvas.addEventListener('pointerdown', () => {
+  if (flow.helpOpen) toggleHelp();
+  else press('pointer', false);
+});
+helpButton.addEventListener('click', () => { sound.unlock(); toggleHelp(); });
 addEventListener('pointerup', () => release('pointer'));
 addEventListener('pointercancel', () => release('pointer'));
 addEventListener('blur', () => { held.key = held.pointer = false; handle(flow.up()); credits.up(); });
@@ -80,6 +102,10 @@ const frame = (ms: number) => {
   const dt = last ? Math.min(0.1, t - last) : 0;
   last = t;
   handle(flow.tick(dt));
+  helpButton.hidden = flow.phase !== 'play';
+  helpButton.textContent = flow.helpOpen ? '×' : '?';
+  helpButton.setAttribute('aria-label', flow.helpOpen ? 'Resume game' : 'Pause and show how to play');
+  helpButton.setAttribute('aria-pressed', String(flow.helpOpen));
   view.draw(flow, now());
   requestAnimationFrame(frame);
 };

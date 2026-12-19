@@ -1,4 +1,5 @@
 import { OVER_LOCK, type Flow } from './flow';
+import { HOW_TO_PLAY } from './onboarding';
 import {
   angle, GEARS_TO_WIN, inBand, linkError, live, LOCK_TIME, MAX_STRIKES, midnight, travellingRight,
   type Clock, type Link, type Sim,
@@ -93,6 +94,7 @@ export class View {
       this.hud(sim, now);
       this.drawPopups(now);
       if (flow.phase === 'over' || flow.phase === 'clear') this.result(flow, now);
+      else if (flow.helpOpen) this.help();
     }
     ctx.restore();
   }
@@ -307,24 +309,66 @@ export class View {
     ctx.globalAlpha = 1;
   }
 
+  private guide(y: number, gap: number, size: number, maxWidth: number) {
+    const { ctx } = this;
+    const colors = { cream: CREAM, blue: TOGETHER, orange: OPPOSITE, brass: '#ffd47a', danger: DANGER };
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.strokeStyle = NIGHT; ctx.lineWidth = 7;
+    const lines = HOW_TO_PLAY.flatMap(line => line.text.split('\n').map(text => ({ text, tone: line.tone })));
+    lines.forEach((line, i) => {
+      ctx.font = font(size);
+      const measured = ctx.measureText(line.text).width;
+      if (measured > maxWidth) ctx.font = font(size * maxWidth / measured);
+      ctx.fillStyle = colors[line.tone];
+      ctx.strokeText(line.text, WORLD_W / 2, y + i * gap);
+      ctx.fillText(line.text, WORLD_W / 2, y + i * gap);
+    });
+  }
+
   private title(flow: Flow, now: number) {
     const { ctx } = this;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = BRASS; ctx.strokeStyle = NIGHT; ctx.lineWidth = 12;
-    for (const [text, y] of [['CLOCKTOWER', 420], ['CHORUS', 540]] as const) {
-      ctx.font = font(112);
+    for (const [text, y] of [['CLOCKTOWER', 300], ['CHORUS', 410]] as const) {
+      ctx.font = font(102);
       ctx.strokeText(text, WORLD_W / 2, y); ctx.fillText(text, WORLD_W / 2, y);
     }
-    gear(ctx, WORLD_W / 2, 760, 90, now * 0.6, BRASS);
-    gear(ctx, WORLD_W / 2 + 120, 860, 50, -now * 1.08, BRASS_DARK);
-    ctx.fillStyle = CREAM; ctx.font = font(36);
-    const lines = ['TAP: PULSE THE CLOCKS', 'SWINGING RIGHT', 'HOLD: SLOW THE TOWER', 'LOCK 12 GEARS BY MIDNIGHT'];
-    lines.forEach((t, i) => ctx.fillText(t, WORLD_W / 2, 1010 + i * 62));
+    gear(ctx, WORLD_W / 2, 565, 66, now * 0.6, BRASS);
+    gear(ctx, WORLD_W / 2 + 88, 630, 36, -now * 1.08, BRASS_DARK);
+
+    ctx.fillStyle = 'rgba(8,6,24,0.88)'; ctx.strokeStyle = BRASS_DARK; ctx.lineWidth = 5;
+    roundRect(ctx, 70, 680, WORLD_W - 140, 680, 32); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = BRASS; ctx.font = font(36);
+    ctx.fillText('HOW TO PLAY', WORLD_W / 2, 735);
+    this.guide(800, 55, 38, 820);
+    ctx.fillStyle = '#a9a0bd'; ctx.font = font(24);
+    ctx.fillText('IN PLAY: H / ? OR ? BUTTON = HELP + PAUSE', WORLD_W / 2, 1315);
+
     ctx.globalAlpha = 0.55 + 0.45 * Math.sin(now * 4);
-    ctx.fillStyle = '#ffd47a'; ctx.font = font(52);
-    ctx.fillText(flow.credits.canStart ? 'PRESS SPACE' : 'INSERT CREDIT', WORLD_W / 2, 1340);
+    ctx.fillStyle = '#ffd47a'; ctx.font = font(48);
+    const prompt = flow.credits.canStart ? 'TAP OR SPACE TO START' : 'PRESS C TO INSERT CREDIT';
+    ctx.fillText(prompt, WORLD_W / 2, 1460);
     ctx.globalAlpha = 1;
-    if (flow.credits.enabled) { ctx.font = font(28); ctx.fillStyle = CREAM; ctx.fillText(`CREDITS ${flow.credits.balance}`, WORLD_W / 2, 1420); }
+    if (flow.credits.enabled) {
+      ctx.font = font(28); ctx.fillStyle = CREAM;
+      ctx.fillText(`CREDITS ${flow.credits.balance}`, WORLD_W / 2, 1530);
+    }
+  }
+
+  private help() {
+    const { ctx } = this;
+    ctx.fillStyle = 'rgba(6,4,18,0.78)';
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+    ctx.fillStyle = 'rgba(14,10,34,0.97)'; ctx.strokeStyle = BRASS; ctx.lineWidth = 6;
+    roundRect(ctx, 55, 250, WORLD_W - 110, 1160, 36); ctx.fill(); ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = BRASS; ctx.font = font(58);
+    ctx.fillText('HOW TO PLAY', WORLD_W / 2, 360);
+    this.guide(475, 75, 42, 820);
+    ctx.fillStyle = '#ffd47a'; ctx.font = font(38);
+    ctx.fillText('PAUSED — TAP OR SPACE TO RESUME', WORLD_W / 2, 1250);
+    ctx.fillStyle = '#a9a0bd'; ctx.font = font(25);
+    ctx.fillText('H / ? TO TOGGLE HELP', WORLD_W / 2, 1320);
   }
 
   private result(flow: Flow, now: number) {
@@ -346,7 +390,8 @@ export class View {
     if (flow.resultFor > OVER_LOCK) {
       ctx.globalAlpha = 0.55 + 0.45 * Math.sin(now * 4);
       ctx.fillStyle = '#ffd47a'; ctx.font = font(48);
-      ctx.fillText(flow.credits.canStart ? 'PRESS SPACE' : 'INSERT CREDIT', WORLD_W / 2, 1120);
+      const prompt = flow.credits.canStart ? 'TAP OR SPACE TO RESTART' : 'PRESS C TO INSERT CREDIT';
+      ctx.fillText(prompt, WORLD_W / 2, 1120);
       ctx.globalAlpha = 1;
     }
   }
