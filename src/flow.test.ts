@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Credits, Flow, OVER_LOCK } from './flow';
+import { Credits, Flow, FINALE_SKIP_LOCK, OVER_LOCK } from './flow';
+import { FINALE_SECONDS } from './finale';
 import { GEARS_TO_WIN, LOCK_TIME, SHIFT_SECONDS } from './sim';
 
 const tick = (flow: Flow, seconds: number) => {
@@ -70,6 +71,59 @@ describe('Flow', () => {
     link.inBand = true;
     tick(flow, LOCK_TIME + 0.2);
     expect(flow.phase).toBe('clear');
+  });
+
+  const clearShift = (seed = 3) => {
+    const flow = new Flow(seed);
+    flow.down(); flow.up();
+    const sim = flow.sim;
+    sim.gears = GEARS_TO_WIN - 1;
+    const link = sim.links[0]!;
+    for (const c of sim.clocks) { c.freq = 0.5; c.energy = 1; }
+    sim.clocks[link.b]!.phase = (sim.clocks[link.a]!.phase - (link.kind === 'together' ? 0 : 0.5) + 1) % 1;
+    link.inBand = true;
+    for (let t = 0; t < LOCK_TIME + 1 && flow.phase === 'play'; t += 0.01) flow.tick(0.01);
+    expect(flow.phase).toBe('clear');
+    return flow;
+  };
+
+  it('a cleared shift plays the finale, then the result locks briefly before a restart', () => {
+    const flow = clearShift();
+    expect(flow.finaleActive).toBe(true);
+    tick(flow, FINALE_SECONDS - 0.2);
+    expect(flow.finaleActive).toBe(true);
+    expect(flow.resultFor).toBe(0);
+    tick(flow, 0.3);
+    expect(flow.finaleActive).toBe(false);
+    flow.down(); flow.up();
+    expect(flow.phase).toBe('clear');
+    tick(flow, OVER_LOCK + 0.1);
+    flow.down(); flow.up();
+    expect(flow.phase).toBe('play');
+  });
+
+  it('a fresh press skips the finale without restarting; frantic win taps do not skip it', () => {
+    const flow = clearShift();
+    flow.down(); flow.up();
+    expect(flow.finaleActive).toBe(true);
+    tick(flow, FINALE_SKIP_LOCK + 0.05);
+    flow.down(); flow.up();
+    expect(flow.finaleActive).toBe(false);
+    expect(flow.phase).toBe('clear');
+    flow.down(); flow.up();
+    expect(flow.phase).toBe('clear');
+    tick(flow, OVER_LOCK + 0.1);
+    flow.down(); flow.up();
+    expect(flow.phase).toBe('play');
+    expect(flow.finaleActive).toBe(false);
+  });
+
+  it('a lost shift has no finale', () => {
+    const flow = new Flow(2);
+    flow.down(); flow.up();
+    for (let t = 0; t < SHIFT_SECONDS + 1 && flow.phase === 'play'; t += 0.05) flow.tick(0.05);
+    expect(flow.phase).toBe('over');
+    expect(flow.finaleActive).toBe(false);
   });
 
   it('a button held from the result screen into a new shift does not pulse until pressed again', () => {

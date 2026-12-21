@@ -10,6 +10,7 @@ Keep a clocktower's clockwork choir in harmony. Every tap sends one shared windi
 - A link that stays inside its band for four seconds sings a chord and locks a gear. A live link that drifts out of its band releases one of its gears and costs a strike.
 - A clock whose energy runs out stops (one strike) and mutes its links; gears it already helped lock stay locked. The next pulse restarts it swinging right with a two-second reserve, so give it another pulse soon.
 - Lock **12 gears** before the midnight hand comes round. Three strikes end the shift.
+- Winning plays a short finale; tap or press Space to skip it.
 - **C** adds a credit in credit mode (`?credits=1` in the browser, `--credits` on desktop; free play is the default). Each start costs one credit.
 - **M** mutes. **F11** toggles fullscreen.
 - Desktop only: `--fullscreen` starts fullscreen, **Escape** quits, and **holding C for two seconds** quits (in credit mode the press that starts the hold still adds a credit).

@@ -5,7 +5,7 @@ import path from 'node:path';
 
 // Run against npm run dev: node scripts/capture.mjs [url] [outdir] [width] [height]
 // Plays ?test&seed=42 with real Space presses chosen by the lookahead helper, and saves
-// title, opening, governor, chord, mid-shift, result and restart screenshots.
+// title, opening, governor, chord, mid-shift, finale, result and restart screenshots. The seed must win.
 const origin = process.argv[2] ?? process.env.CHORUS_URL ?? 'http://127.0.0.1:5173';
 const outdir = path.resolve(process.argv[3] ?? 'docs/media');
 const width = Number(process.argv[4] ?? 1050), height = Number(process.argv[5] ?? 1680);
@@ -28,7 +28,7 @@ try {
     return { phase: flow.phase, gears: flow.sim.gears, strikes: flow.sim.strikes, time: flow.sim.time,
       pulses: flow.sim.pulses, governor: flow.sim.governor, inBand: flow.sim.links.filter(l => l.inBand).length };
   });
-  const until = (fn, arg) => page.waitForFunction(fn, arg, { timeout: 30_000, polling: 'raf' });
+  const until = (fn, arg, timeout = 30_000) => page.waitForFunction(fn, arg, { timeout, polling: 'raf' });
   await page.waitForTimeout(400);
   await shot('title');
   await page.keyboard.press('Space');
@@ -61,7 +61,25 @@ try {
   const end = await state();
   console.log(`shift ended: ${JSON.stringify(end)}`);
   assert.ok(chordShot, 'at least one chord locked a gear');
-  await page.waitForTimeout(1400);
+  // The capture seed must win: the finale is part of what this run proves.
+  assert.equal(end.phase, 'clear', `seed 42 must clear the shift for the finale capture (got ${end.phase})`);
+  assert.ok(await page.evaluate(() => window.chorus.flow.finaleActive), 'a win opens the finale');
+  // Capture the finale mid-flight, measured on the game clock rather than wall time.
+  await until(() => window.chorus.flow.finaleFor >= 1.6);
+  await shot('finale');
+  // A real press skips it; it must resolve within 500 ms and before the finale could have ended on its own.
+  const before = await page.evaluate(() => window.chorus.flow.finaleFor);
+  const SKIP_BUDGET_MS = 500;
+  const pressedAt = Date.now();
+  await page.keyboard.press('Space');
+  await until(() => !window.chorus.flow.finaleActive, undefined, SKIP_BUDGET_MS);
+  const skipMs = Date.now() - pressedAt;
+  const after = await page.evaluate(() => ({ phase: window.chorus.flow.phase, resultFor: window.chorus.flow.resultFor }));
+  assert.ok(skipMs <= SKIP_BUDGET_MS, `Space skip resolved in ${skipMs} ms (budget ${SKIP_BUDGET_MS} ms)`);
+  assert.ok(before + skipMs / 1000 < 6.5 - 0.5, `skip happened well before the natural end (finaleFor ${before.toFixed(2)})`);
+  assert.equal(after.phase, 'clear', 'skipping lands on the result, not a new shift');
+  console.log(`finale skipped at ${before.toFixed(2)}s in ${skipMs} ms`);
+  await until(() => window.chorus.flow.resultFor > 1.3);
   await shot('result');
   await page.keyboard.press('Space');
   await until(() => window.chorus.flow.phase === 'play');
@@ -70,5 +88,5 @@ try {
   await page.waitForTimeout(500);
   await shot('restart');
   assert.deepEqual(failures, []);
-  console.log(`capture ${width}x${height}: ok, result=${end.phase}, errors=0`);
+  console.log(`capture ${width}x${height}: ok, result=${end.phase}, skip=${skipMs}ms, errors=0`);
 } finally { await browser.close(); }

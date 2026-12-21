@@ -1,8 +1,11 @@
+import { FINALE_SECONDS } from './finale';
 import { createSim, press, release, step, DT, type Sim, type SimEvent } from './sim';
 
 export type Phase = 'title' | 'play' | 'over' | 'clear';
 /** The result screen ignores presses this long, so a held or frantic button does not skip it. */
 export const OVER_LOCK = 1.2;
+/** The winning flurry of taps cannot skip the finale for this long. */
+export const FINALE_SKIP_LOCK = 0.5;
 
 export class Credits {
   private held = false;
@@ -35,6 +38,8 @@ export class Flow {
   run = 0;
   /** Seconds since the result appeared. */
   resultFor = 0;
+  /** Seconds into the win finale; the result's restart lock only starts counting once it ends. */
+  finaleFor = 0;
   private accumulator = 0;
   private button = false;
 
@@ -47,6 +52,10 @@ export class Flow {
     if (repeat || this.button || this.helpOpen) return [];
     this.button = true;
     if (this.phase === 'play') return press(this.sim);
+    if (this.finaleActive) {
+      if (this.finaleFor >= FINALE_SKIP_LOCK) this.finaleFor = FINALE_SECONDS;
+      return [];
+    }
     if ((this.phase === 'over' || this.phase === 'clear') && this.resultFor < OVER_LOCK) return [];
     if (!this.credits.spend()) return [];
     this.start();
@@ -58,6 +67,8 @@ export class Flow {
     if (this.phase === 'play') release(this.sim);
     return [];
   }
+
+  get finaleActive() { return this.phase === 'clear' && this.finaleFor < FINALE_SECONDS; }
 
   /** Toggles the in-shift help overlay. Opening it also releases a held governor brake. */
   toggleHelp() {
@@ -78,11 +89,13 @@ export class Flow {
     this.helpOpen = false;
     this.accumulator = 0;
     this.resultFor = 0;
+    this.finaleFor = 0;
   }
 
   tick(seconds: number): SimEvent[] {
     const events: SimEvent[] = [];
     if (this.phase === 'title') return events;
+    if (this.finaleActive) { this.finaleFor = Math.min(FINALE_SECONDS, this.finaleFor + seconds); return events; }
     if (this.phase !== 'play') { this.resultFor += seconds; return events; }
     if (this.helpOpen) return events;
     this.accumulator = Math.min(this.accumulator + seconds, 0.25);
@@ -93,6 +106,7 @@ export class Flow {
         this.phase = this.sim.cleared ? 'clear' : 'over';
         this.helpOpen = false;
         this.resultFor = 0;
+        this.finaleFor = 0;
       }
     }
     return events;

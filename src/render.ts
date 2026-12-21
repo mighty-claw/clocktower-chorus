@@ -1,4 +1,6 @@
-import { OVER_LOCK, type Flow } from './flow';
+import { FINALE_SECONDS, finaleFrame } from './finale';
+import { FINALE_SKIP_LOCK, OVER_LOCK, type Flow } from './flow';
+import { kickOffset, puffs, PUFF_SECONDS, squash, type Juice, type Kick, type Puff } from './juice';
 import { HOW_TO_PLAY } from './onboarding';
 import {
   angle, GEARS_TO_WIN, inBand, linkError, live, LOCK_TIME, MAX_STRIKES, midnight, travellingRight,
@@ -8,7 +10,10 @@ import {
 export const WORLD_W = 1050, WORLD_H = 1680;
 const BRASS = '#e2b45a', BRASS_DARK = '#7a5520', CREAM = '#fff3d6', NIGHT = '#0b0a1c';
 const TOGETHER = '#4fa8ff', OPPOSITE = '#ff9a3c', DANGER = '#ff5a48';
-const FACE_R = 66, ROD = 150, BOB_R = 20;
+export const FACE_R = 66;
+const ROD = 150, BOB_R = 20;
+/** The result card; finale bursts stay off it so the stamp and tally read cleanly. */
+export const RESULT_PANEL = { x: 70, y: 480, w: WORLD_W - 140, h: 720 } as const;
 const FONT = '900 {px}px "Arial Black", "Helvetica Neue", system-ui, sans-serif';
 const font = (px: number) => FONT.replace('{px}', String(Math.round(px)));
 
@@ -24,6 +29,9 @@ export class View {
   private popups: Popup[] = [];
   private flashes: Flash[] = [];
   private pulseAt = -10;
+  private kicks: Kick[] = [];
+  private puffs: Puff[] = [];
+  private puffSeed = 0;
   private shownSim: Sim | null = null;
   private stars: Array<[number, number, number]> = [];
 
@@ -50,6 +58,18 @@ export class View {
     for (const clock of caught) this.flashes.push({ clock, at: now, restarted: false });
     for (const clock of restarted) this.flashes.push({ clock, at: now, restarted: true });
   }
+  /** Camera kick, bob squash (via flashes) and steam puffs for one sim event. */
+  juice(sim: Sim, j: Juice, now: number) {
+    if (j.kick > 0) this.kicks.push({ at: now, strength: j.kick });
+    for (const i of j.puffClocks) {
+      const c = sim.clocks[i]!;
+      this.puffs.push(...puffs(c.x * WORLD_W, c.y * WORLD_H - FACE_R, now, 4, ++this.puffSeed));
+    }
+    for (const i of j.puffLinks) {
+      const [x, y] = this.linkMid(sim, sim.links[i]!);
+      this.puffs.push(...puffs(x, y, now, 8, ++this.puffSeed));
+    }
+  }
   linkPopup(sim: Sim, link: number, text: string, color: string, now: number) {
     const l = sim.links[link]!;
     const [x, y] = this.linkMid(sim, l);
@@ -70,8 +90,10 @@ export class View {
   draw(flow: Flow, now: number) {
     const { ctx, canvas } = this;
     const sim = flow.sim;
-    if (sim !== this.shownSim) { this.shownSim = sim; this.popups = []; this.flashes = []; }
+    if (sim !== this.shownSim) { this.shownSim = sim; this.popups = []; this.flashes = []; this.kicks = []; this.puffs = []; }
     this.flashes = this.flashes.filter(f => now - f.at < 0.35);
+    this.kicks = this.kicks.filter(k => now - k.at < 1);
+    this.puffs = this.puffs.filter(p => now - p.at < PUFF_SECONDS);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#07061a';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -83,10 +105,16 @@ export class View {
     if (flow.phase === 'title') {
       this.title(flow, now);
     } else {
+      // Kicks jolt the mechanism only; the HUD and overlays stay put so they remain readable.
+      const kick = kickOffset(this.kicks, now);
+      ctx.save();
+      ctx.translate(kick.x, kick.y);
       for (const l of sim.links) this.linkLine(sim, l, now);
       sim.clocks.forEach((c, i) => this.clock(c, i, now));
       // Badges, gauges and gear tallies sit above the pendulums so a swing never hides them.
       for (const l of sim.links) this.linkReadout(sim, l, now);
+      this.drawPuffs(now);
+      ctx.restore();
       if (sim.governor) {
         ctx.fillStyle = 'rgba(70, 120, 255, 0.12)';
         ctx.fillRect(0, 0, WORLD_W, WORLD_H);
@@ -210,7 +238,9 @@ export class View {
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(bx, by); ctx.stroke();
     ctx.fillStyle = c.running ? (right ? '#ffe9a8' : BRASS) : '#6a6278';
     if (right) { ctx.shadowColor = '#ffe9a8'; ctx.shadowBlur = 18; }
-    ctx.beginPath(); ctx.arc(bx, by, BOB_R * (1 + 0.35 * k), 0, Math.PI * 2); ctx.fill();
+    // A caught bob squashes along its rod, then springs back.
+    const sq = squash(k);
+    ctx.beginPath(); ctx.ellipse(bx, by, BOB_R * (1 + 0.2 * k) * sq.sx, BOB_R * (1 + 0.2 * k) * sq.sy, -th, 0, Math.PI * 2); ctx.fill();
     ctx.shadowBlur = 0;
     if (right) {
       // A chevron on right-swinging bobs: these are the ones the next pulse will catch.
@@ -296,6 +326,31 @@ export class View {
     }
   }
 
+  private halos = new Map<string, HTMLCanvasElement>();
+  /** A soft additive glow sprite in one colour, drawn once and reused. */
+  private halo(color: string) {
+    let c = this.halos.get(color);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d')!;
+      const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, color); grad.addColorStop(0.35, color + '99'); grad.addColorStop(1, color + '00');
+      g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+      this.halos.set(color, c);
+    }
+    return c;
+  }
+
+  private drawPuffs(now: number) {
+    const { ctx } = this;
+    for (const p of this.puffs) {
+      const age = now - p.at, k = age / PUFF_SECONDS;
+      ctx.fillStyle = `rgba(255,243,214,${0.45 * (1 - k)})`;
+      ctx.beginPath(); ctx.arc(p.x + p.vx * age, p.y + p.vy * age, p.r * (1 + k), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
   private drawPopups(now: number) {
     const { ctx } = this;
     this.popups = this.popups.filter(p => now - p.at < 1.1);
@@ -377,17 +432,52 @@ export class View {
     ctx.fillStyle = 'rgba(6,4,18,0.72)';
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     ctx.fillStyle = 'rgba(14,10,34,0.94)'; ctx.strokeStyle = BRASS; ctx.lineWidth = 6;
-    roundRect(ctx, 70, 480, WORLD_W - 140, 720, 36); ctx.fill(); ctx.stroke();
+    roundRect(ctx, RESULT_PANEL.x, RESULT_PANEL.y, RESULT_PANEL.w, RESULT_PANEL.h, 36); ctx.fill(); ctx.stroke();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const clear = flow.phase === 'clear';
-    const head = clear ? ['RIGHT ON', 'TIME!'] : sim.strikes >= MAX_STRIKES ? ['THE TOWER', 'FELL SILENT'] : ['MIDNIGHT', 'STRUCK'];
-    ctx.fillStyle = clear ? '#ffd47a' : DANGER; ctx.strokeStyle = NIGHT; ctx.lineWidth = 12;
-    ctx.font = font(96);
-    head.forEach((t, i) => { ctx.strokeText(t, WORLD_W / 2, 600 + i * 110); ctx.fillText(t, WORLD_W / 2, 600 + i * 110); });
+    if (clear) {
+      // The win finale: gear fireworks from the tower base, a stamp slammed down and a counting tally.
+      const fin = finaleFrame(flow.finaleActive ? flow.finaleFor : FINALE_SECONDS, sim.gears);
+      // Cached radial halos, blended additively, make the gears glow (per-particle shadowBlur is far too slow).
+      ctx.save();
+      for (const f of fin.fireworks) {
+        const x = f.x * WORLD_W, y = f.y * WORLD_H;
+        ctx.globalAlpha = f.alpha;
+        ctx.globalCompositeOperation = 'lighter';
+        const h = f.r + f.glow;
+        ctx.drawImage(this.halo(f.color), x - h, y - h, h * 2, h * 2);
+        ctx.globalCompositeOperation = 'source-over';
+        if (f.kind !== 'trail') gear(ctx, x, y, f.r, f.rot, f.color);
+      }
+      ctx.restore();
+      if (fin.stamp) {
+        ctx.save();
+        ctx.translate(WORLD_W / 2, 655); ctx.rotate(-0.06); ctx.scale(fin.stamp.scale, fin.stamp.scale);
+        ctx.globalAlpha = fin.stamp.alpha;
+        ctx.strokeStyle = '#ffd47a'; ctx.lineWidth = 8;
+        roundRect(ctx, -410, -125, 820, 250, 24); ctx.stroke();
+        ctx.fillStyle = '#ffd47a'; ctx.strokeStyle = NIGHT; ctx.lineWidth = 12; ctx.font = font(96);
+        ['RIGHT ON', 'TIME!'].forEach((t, i) => { ctx.strokeText(t, 0, -55 + i * 110); ctx.fillText(t, 0, -55 + i * 110); });
+        ctx.restore();
+      }
+      ctx.fillStyle = CREAM; ctx.font = font(44);
+      ctx.fillText(`GEARS ${fin.tally}/${GEARS_TO_WIN}`, WORLD_W / 2, 880);
+    } else {
+      const head = sim.strikes >= MAX_STRIKES ? ['THE TOWER', 'FELL SILENT'] : ['MIDNIGHT', 'STRUCK'];
+      ctx.fillStyle = DANGER; ctx.strokeStyle = NIGHT; ctx.lineWidth = 12;
+      ctx.font = font(96);
+      head.forEach((t, i) => { ctx.strokeText(t, WORLD_W / 2, 600 + i * 110); ctx.fillText(t, WORLD_W / 2, 600 + i * 110); });
+      ctx.fillStyle = CREAM; ctx.font = font(44);
+      ctx.fillText(`GEARS ${sim.gears}/${GEARS_TO_WIN}`, WORLD_W / 2, 880);
+    }
     ctx.fillStyle = CREAM; ctx.font = font(44);
-    ctx.fillText(`GEARS ${sim.gears}/${GEARS_TO_WIN}`, WORLD_W / 2, 880);
     ctx.fillText(`TIME ${sim.time.toFixed(1)}s`, WORLD_W / 2, 950);
-    if (flow.resultFor > OVER_LOCK) {
+    if (flow.finaleActive) {
+      if (flow.finaleFor >= FINALE_SKIP_LOCK) {
+        ctx.fillStyle = '#a9a0bd'; ctx.font = font(32);
+        ctx.fillText('TAP OR SPACE TO SKIP', WORLD_W / 2, 1120);
+      }
+    } else if (flow.resultFor > OVER_LOCK) {
       ctx.globalAlpha = 0.55 + 0.45 * Math.sin(now * 4);
       ctx.fillStyle = '#ffd47a'; ctx.font = font(48);
       const prompt = flow.credits.canStart ? 'TAP OR SPACE TO RESTART' : 'PRESS C TO INSERT CREDIT';

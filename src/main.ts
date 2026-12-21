@@ -3,6 +3,8 @@ import { View } from './render';
 import { Sound } from './sound';
 import type { SimEvent } from './sim';
 import { shouldPulse } from './bot';
+import { juiceFor } from './juice';
+import { FinaleLifecycle } from './finaleLifecycle';
 
 const params = new URLSearchParams(location.search);
 const requestedSeed = Number(params.get('seed'));
@@ -29,15 +31,17 @@ const sound = new Sound();
 addEventListener('resize', () => view.resize());
 
 const now = () => performance.now() / 1000;
+const finale = new FinaleLifecycle({ start: () => sound.finale(), tally: n => sound.tally(n) });
 const handle = (events: SimEvent[]) => {
   const t = now();
   for (const e of events) {
+    finale.event(e);
+    view.juice(flow.sim, juiceFor(e), t);
     if (e.type === 'pulse') {
-      sound.pulse(e.caught.length);
-      if (e.restarted.length) sound.restart();
+      sound.pulse(e.caught.length, e.restarted.length);
       view.pulse(e.caught, e.restarted, t);
     } else if (e.type === 'chord') {
-      sound.chord(e.link);
+      sound.gearLock(e.link);
       view.linkPopup(flow.sim, e.link, 'CHORD!', '#ffe08a', t);
     } else if (e.type === 'release') {
       sound.release();
@@ -45,7 +49,7 @@ const handle = (events: SimEvent[]) => {
     } else if (e.type === 'stop') {
       sound.stop();
       view.clockPopup(flow.sim, e.clock, 'STOPPED!', '#ff7a59', t);
-    } else if (e.type === 'clear') sound.clear();
+    } else if (e.type === 'strike') sound.strike(e.strikes);
     else if (e.type === 'over') sound.over();
   }
 };
@@ -55,6 +59,8 @@ const press = (source: keyof typeof held, repeat: boolean) => {
   held[source] = true;
   sound.unlock();
   handle(flow.down(repeat));
+  // A skip takes effect now, not on the next frame.
+  finale.follow(flow);
 };
 const release = (source: keyof typeof held) => {
   held[source] = false;
@@ -95,6 +101,8 @@ helpButton.addEventListener('click', () => { sound.unlock(); toggleHelp(); });
 addEventListener('pointerup', () => release('pointer'));
 addEventListener('pointercancel', () => release('pointer'));
 addEventListener('blur', () => { held.key = held.pointer = false; handle(flow.up()); credits.up(); });
+// Frames stop while the page is hidden, so pause the audio clock too: the finale music stays in step with its visuals.
+document.addEventListener('visibilitychange', () => sound.setHidden(document.hidden));
 
 let last = 0;
 const frame = (ms: number) => {
@@ -102,6 +110,7 @@ const frame = (ms: number) => {
   const dt = last ? Math.min(0.1, t - last) : 0;
   last = t;
   handle(flow.tick(dt));
+  finale.follow(flow);
   helpButton.hidden = flow.phase !== 'play';
   helpButton.textContent = flow.helpOpen ? '×' : '?';
   helpButton.setAttribute('aria-label', flow.helpOpen ? 'Resume game' : 'Pause and show how to play');
